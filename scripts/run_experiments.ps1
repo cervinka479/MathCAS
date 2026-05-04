@@ -1,5 +1,5 @@
-$templateFile = "experiments\2025_08_21\shear_dan_750.yaml"
-$seeds = @(123, 456, 789,9999)
+$templateFile = "experiments\2025_10_04\res_predShear750_dan_750.yaml"
+$seeds = @(123, 456, 789, 9999)
 $startVersion = 2
 
 # Zkontroluj, zda existuje template

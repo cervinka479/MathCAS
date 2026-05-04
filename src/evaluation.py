@@ -8,8 +8,6 @@ from src.architecture import NeuralNetwork
 from torch.utils.data import DataLoader, TensorDataset
 from utils.metrics import compute_regression_metrics
 from typing import Any
-from types import SimpleNamespace
-from torch.utils.data import DataLoader
 
 def load_model(config: Any, exp_dir: Path) -> NeuralNetwork:
     """
@@ -67,14 +65,23 @@ def evaluate(config: FullConfig, exp_dir: Path, eval_data_path: Path) -> None:
     model.eval()
     all_preds, all_targets = [], []
 
-    # Measure inference time
-    start_time = time.time()
+    # Materialize batches first so DataLoader iteration is excluded from timing.
+    batches = [(batch_x, batch_y) for batch_x, batch_y in eval_loader]
+
+    # Measure only forward-pass compute time (no data loading/collection overhead).
+    inference_time = 0.0
     with torch.no_grad():
-        for batch_x, batch_y in eval_loader:
+        for batch_x, batch_y in batches:
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            start_time = time.perf_counter()
             preds = model(batch_x)
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            inference_time += time.perf_counter() - start_time
+
             all_preds.append(preds.cpu())
             all_targets.append(batch_y.cpu())
-    inference_time = time.time() - start_time
 
     y_pred = torch.cat(all_preds, dim=0).numpy()
     y_true = torch.cat(all_targets, dim=0).numpy()
@@ -92,7 +99,8 @@ def write_results_to_file(config, y_pred, y_true, exp_dir, model, inference_time
     num_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     results_lines.append(f"Experiment: {experiment_name}")
     results_lines.append(f"Number of trainable parameters: {num_params}")
-    results_lines.append(f"Inference time [s]: {inference_time:.2f}")
+    # Use higher precision because inference can be short.
+    results_lines.append(f"Inference time [s]: {inference_time:.6f}")
 
     # Save metrics
     output_cols = config.data.out_cols
