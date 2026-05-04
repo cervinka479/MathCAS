@@ -5,8 +5,7 @@ import numpy as np
 from torch.utils.data import DataLoader, TensorDataset
 from sklearn.model_selection import train_test_split
 from dataclasses import dataclass
-from config.schema import DataConfig, FullConfig
-from config import load_config
+from config.schema import DataConfig
 from utils.profiler import nvtx_range
 
 
@@ -113,14 +112,20 @@ def create_fast_dataloaders(
     val_loader = FastTensorDataLoader(in_val, out_val, batch_size=batch_size, shuffle=False)
     return train_loader, val_loader
 
-def prepare_dataloaders(data_config: DataConfig, epoch: int = 0) -> tuple[DataLoader, DataLoader]:
-    from utils.profiler import nvtx_range
-
+def prepare_tensor_split(data_config: DataConfig) -> TensorSplit:
     with nvtx_range("Extract Data", color="blue"):
         inputs, outputs = extract_data(data_config)
 
     with nvtx_range("Split Data", color="blue"):
         tensor_split = split_data(inputs, outputs, data_config.val_split, data_config.shuffle)
+
+    return tensor_split
+
+def _select_train_window(
+    tensor_split: TensorSplit,
+    data_config: DataConfig,
+    epoch: int
+) -> tuple[torch.Tensor, torch.Tensor]:
 
     # Sliding window logic
     sliding_window = data_config.sliding_window
@@ -137,11 +142,59 @@ def prepare_dataloaders(data_config: DataConfig, epoch: int = 0) -> tuple[DataLo
         in_train_window = tensor_split.in_train
         out_train_window = tensor_split.out_train
 
-    train_loader, val_loader = create_dataloaders(
+    return in_train_window, out_train_window
+
+def build_train_loader_for_epoch(
+    tensor_split: TensorSplit,
+    data_config: DataConfig,
+    epoch: int = 0,
+    use_fast: bool = False
+):
+    in_train_window, out_train_window = _select_train_window(
+        tensor_split,
+        data_config,
+        epoch
+    )
+
+    if use_fast:
+        train_loader, _ = create_fast_dataloaders(
+            in_train_window,
+            out_train_window,
+            tensor_split.in_val,
+            tensor_split.out_val,
+            batch_size=data_config.batch_size
+        )
+        return train_loader
+
+    train_loader, _ = create_dataloaders(
         in_train_window,
         out_train_window,
         tensor_split.in_val,
         tensor_split.out_val,
         batch_size=data_config.batch_size
     )
-    return train_loader, val_loader
+    return train_loader
+
+def build_val_loader(
+    tensor_split: TensorSplit,
+    data_config: DataConfig,
+    use_fast: bool = False
+):
+    if use_fast:
+        _, val_loader = create_fast_dataloaders(
+            tensor_split.in_train,
+            tensor_split.out_train,
+            tensor_split.in_val,
+            tensor_split.out_val,
+            batch_size=data_config.batch_size
+        )
+        return val_loader
+
+    _, val_loader = create_dataloaders(
+        tensor_split.in_train,
+        tensor_split.out_train,
+        tensor_split.in_val,
+        tensor_split.out_val,
+        batch_size=data_config.batch_size
+    )
+    return val_loader

@@ -15,7 +15,7 @@ from utils.profiler import nvtx_range, nvtx_mark
 from config import load_config
 from config.schema import FullConfig
 from src.architecture import NeuralNetwork
-from src.dataset import prepare_dataloaders
+from src.dataset import prepare_tensor_split, build_train_loader_for_epoch, build_val_loader
 
 def set_seed(seed: int):
     torch.manual_seed(seed)
@@ -147,16 +147,44 @@ def train(config: FullConfig, exp_dir: Path, logger) -> None:
     start_time = time.time()
 
     try:
-        for epoch in range(config.training.epochs):
-            train_loader, val_loader = prepare_dataloaders(config.data, epoch=epoch)
+        epochs = config.training.epochs
+        tensor_split = prepare_tensor_split(config.data)
+        use_fast_loaders = True
+        val_loader = build_val_loader(
+            tensor_split,
+            config.data,
+            use_fast=use_fast_loaders
+        )
+        train_loader = build_train_loader_for_epoch(
+            tensor_split,
+            config.data,
+            epoch=0,
+            use_fast=use_fast_loaders
+        )
+        for epoch in range(epochs):
+            if epoch > 0:
+                train_loader = build_train_loader_for_epoch(
+                    tensor_split,
+                    config.data,
+                    epoch=epoch,
+                    use_fast=use_fast_loaders
+                )
 
             # Log dataset sizes
             if epoch == 0:
-                try:
-                    train_size = len(train_loader.dataset)  # type: ignore
-                    val_size = len(val_loader.dataset)  # type: ignore
-                except Exception:
-                    train_size = val_size = None
+                train_size = getattr(train_loader, "dataset_size", None)
+                if train_size is None:
+                    try:
+                        train_size = len(train_loader.dataset)  # type: ignore
+                    except Exception:
+                        train_size = None
+
+                val_size = getattr(val_loader, "dataset_size", None)
+                if val_size is None:
+                    try:
+                        val_size = len(val_loader.dataset)  # type: ignore
+                    except Exception:
+                        val_size = tensor_split.in_val.shape[0]
                 logger.info(f"Training samples: {train_size} | Validation samples: {val_size} | Batch size: {config.data.batch_size}")
 
             train_loss = train_one_epoch(model, train_loader, criterion, optimizer, device)
