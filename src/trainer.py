@@ -1,4 +1,5 @@
 import os
+import sys
 import torch
 import time
 import pandas as pd
@@ -104,9 +105,13 @@ def train(config: FullConfig, exp_dir: Path, logger) -> None:
         logger.info(f"CUDA device: {torch.cuda.get_device_name(0)}")
         cuda_version = getattr(torch.version, "cuda", "N/A")  # type: ignore
         logger.info(f"CUDA version: {cuda_version}")
+        logger.info(f"cuDNN enabled: {torch.backends.cudnn.enabled}")
+        logger.info(f"cuDNN version: {torch.backends.cudnn.version()}")
+    logger.info(f"Torch build: {torch.__version__}")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logger.info(f"Using device: {device}")
+    logger.info(f"Python executable: {sys.executable}")
 
     with nvtx_range("NN Creation, Move to Device", color="blue"):
         model = NeuralNetwork(config.architecture).to(device)
@@ -137,6 +142,7 @@ def train(config: FullConfig, exp_dir: Path, logger) -> None:
     logger.info(f"Model architecture:\n{model}")
     logger.info(f"Training config: {config.training}")
     logger.info(f"Data config: {config.data}")
+    logger.info("DataLoader params: num_workers=0, pin_memory=False")
 
     best_val_loss = float("inf")
     best_epoch = -1
@@ -147,7 +153,12 @@ def train(config: FullConfig, exp_dir: Path, logger) -> None:
 
     try:
         for epoch in range(config.training.epochs):
-            train_loader, val_loader = prepare_dataloaders(config.data, epoch=epoch)
+            train_loader, val_loader = prepare_dataloaders(
+                config.data,
+                epoch=epoch,
+                num_workers=0,
+                pin_memory=False,
+            )
 
             # Log dataset sizes
             if epoch == 0:
