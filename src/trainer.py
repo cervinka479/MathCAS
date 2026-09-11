@@ -130,8 +130,7 @@ def train(config: FullConfig, exp_dir: Path, logger) -> None:
             optimizer,
             patience=config.training.scheduler_patience or 2,
             factor=config.training.scheduler_factor or 0.5,
-            threshold=config.training.scheduler_threshold or 1e-4,
-            verbose=True
+            threshold=config.training.scheduler_threshold or 1e-4
         )
 
     logger.info(f"Experiment: {config.name}")

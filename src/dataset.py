@@ -89,7 +89,7 @@ def create_dataloaders(
             TensorDataset(in_train, out_train),
             batch_size=batch_size,
             shuffle=True,
-            num_workers=8,
+            num_workers=0,
             pin_memory=True
         )
         
@@ -97,7 +97,7 @@ def create_dataloaders(
             TensorDataset(in_val, out_val),
             batch_size=batch_size,
             shuffle=False,
-            num_workers=8,
+            num_workers=0,
             pin_memory=True
         )
     return train_loader, val_loader
